@@ -33,13 +33,17 @@ A study and syllabus tracker for the **SSSC exam (2027)**, built with Flutter. I
 - Yesterday vs today study time, daily target ring, weekly bars against the target, month heatmap, subject split
 - Sleep and break log
 
+**Exam Forms**
+- Track every exam form: applied date, fee, last form date, exam date, status and notes, sorted by the nearest exam
+
 **Mistake Notebook**
 - Save mistakes as text or photos, then revise them in a practice mode
 
 **App and settings**
 - 10 themes (Dark Pro, Minimal Light, Midnight Blue, Purple Glass, AMOLED and more) with accent and glass-card options
 - Settings for exam date, subjects, daily target hours, mock cutoffs and revision intervals
-- Android home-screen widget with tap-to-tick targets and adjustable colour, opacity and text size
+- Android home-screen widgets: a scrollable to-do list with tap-to-tick targets, plus "progress" widgets (dots, bars, squares or ring) for a date range, a subject or the whole syllabus, all with adjustable colours, opacity and text size
+- A "Shabash!" celebration with confetti when you finish targets, and motivational revision reminders
 - App lock (fingerprint), offline mode, backup / export
 - Google sign-in with Firestore sync between phone and website
 

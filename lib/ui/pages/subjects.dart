@@ -55,7 +55,7 @@ class _SubjectsPageState extends State<SubjectsPage> {
     return ListView(
       padding: EdgeInsets.fromLTRB(narrow ? 14 : 28, narrow ? 14 : 22, narrow ? 14 : 28, 28),
       children: [
-        PageHeader('Subjects', subtitle: 'Chapter card ko drag karke column badlo · tap karke detail kholo', actions: [
+        PageHeader('Subjects', subtitle: 'Card pe tap = detail · ⋮⋮ pakad ke upar/neeche ya dusre column mein le jao', actions: [
           Btn('+ Subject', onTap: () => addSubjectDialog(context)),
         ]),
         const SizedBox(height: 14),
@@ -179,7 +179,7 @@ class _SubjectsPageState extends State<SubjectsPage> {
     Widget col(String st) {
       final items = chs.where((c) => chapterStatus(c) == st).toList();
       return DragTarget<String>(
-        onAcceptWithDetails: (d) => setChapterStatus(d.data, st),
+        onAcceptWithDetails: (d) => moveChapter(d.data, st, s['id']),
         builder: (ctx, cand, _) => Container(
           constraints: const BoxConstraints(minHeight: 120),
           padding: const EdgeInsets.all(10),
@@ -199,14 +199,15 @@ class _SubjectsPageState extends State<SubjectsPage> {
               ]),
             ),
             for (final ch in items)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 8),
-                child: LongPressDraggable<String>(
-                  data: ch['id'],
-                  delay: Duration(milliseconds: narrow ? 300 : 120),
-                  feedback: Material(color: Colors.transparent, child: SizedBox(width: 240, child: _card(ch, idx, due[ch['id']]))),
-                  childWhenDragging: Opacity(opacity: .3, child: _card(ch, idx, due[ch['id']])),
-                  child: _card(ch, idx, due[ch['id']]),
+              DragTarget<String>(
+                onWillAcceptWithDetails: (d) => d.data != ch['id'],
+                onAcceptWithDetails: (d) => moveChapter(d.data, st, s['id'], beforeId: ch['id']),
+                builder: (ctx, cand, _) => Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                    if (cand.isNotEmpty) Container(height: 4, margin: const EdgeInsets.only(bottom: 6), decoration: BoxDecoration(color: P.accent, borderRadius: BorderRadius.circular(2))),
+                    _card(ch, idx, due[ch['id']]),
+                  ]),
                 ),
               ),
             if (st == 'ns')
@@ -236,10 +237,31 @@ class _SubjectsPageState extends State<SubjectsPage> {
   Widget _card(Doc ch, int idx, RevDue? due) {
     final t = topicsOf(ch['id']);
     final d = t.where((x) => x['done'] == true).length;
+    final body = _cardBody(ch, idx, due, t, d);
+    return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Expanded(
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () => openChapter(context, ch['id']),
+          child: body,
+        ),
+      ),
+      Draggable<String>(
+        data: ch['id'],
+        feedback: Material(color: Colors.transparent, child: SizedBox(width: 240, child: Opacity(opacity: .9, child: body))),
+        childWhenDragging: Padding(padding: const EdgeInsets.all(8), child: Icon(Icons.drag_indicator, color: P.accent, size: 22)),
+        child: Tooltip(
+          message: 'Pakad ke kheecho',
+          child: Padding(padding: const EdgeInsets.fromLTRB(4, 10, 0, 10), child: Icon(Icons.drag_indicator, color: P.muted, size: 22)),
+        ),
+      ),
+    ]);
+  }
+
+  Widget _cardBody(Doc ch, int idx, RevDue? due, List<Doc> t, int d) {
     return SCard(
       padding: const EdgeInsets.all(12),
       color: P.light ? Colors.white : P.bg.withValues(alpha: .6),
-      onTap: () => openChapter(context, ch['id']),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Expanded(child: Text('${ch['name']}', style: ts(13.5, w: FontWeight.w600))),
@@ -275,6 +297,20 @@ void setChapterStatus(String id, String st) {
   if (st == 'done' && ch['doneAt'] == null) patch['doneAt'] = DateTime.now().toIso8601String();
   if (st != 'done') patch['doneAt'] = null;
   store.update('chapters', id, patch);
+}
+
+/// Move a chapter to a column (status) and position. [beforeId] = put it above that chapter, else at the end.
+void moveChapter(String id, String st, String subjectId, {String? beforeId}) {
+  final ch = store.get('chapters', id);
+  if (ch == null) return;
+  if (chapterStatus({...ch, 'id': id}) != st) setChapterStatus(id, st);
+  final col = chaptersOf(subjectId).where((c) => c['id'] != id && chapterStatus(c) == st).map((c) => c['id'] as String).toList();
+  final at = beforeId == null ? col.length : col.indexOf(beforeId);
+  col.insert(at < 0 ? col.length : at, id);
+  for (var i = 0; i < col.length; i++) {
+    final cur = store.get('chapters', col[i]);
+    if (cur != null && (cur['order'] ?? -1) != i) store.update('chapters', col[i], {'order': i});
+  }
 }
 
 void deleteChapter(String id) {

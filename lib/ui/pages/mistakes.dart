@@ -1,4 +1,5 @@
 import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:material_ui/material_ui.dart';
 
@@ -11,20 +12,75 @@ import '../widgets/common.dart';
 
 const mistakeTypes = ['Concept', 'Silly', 'Time', 'Guess'];
 
-/// Shows a saved question photo. Tap to see it full screen.
+/// A highlight stroke on a photo. Points are 0..1 of the photo's width/height.
+List<List<Offset>> _pts(dynamic marks) => [
+      for (final m in (marks is List ? marks : const []))
+        if (m is Map && m['p'] is List)
+          [for (var i = 0; i + 1 < (m['p'] as List).length; i += 2) Offset(((m['p'] as List)[i] as num).toDouble(), ((m['p'] as List)[i + 1] as num).toDouble())]
+    ];
+
+class MarksPainter extends CustomPainter {
+  final List marks;
+  MarksPainter(this.marks);
+  @override
+  void paint(Canvas canvas, Size size) {
+    final pts = _pts(marks);
+    for (var k = 0; k < pts.length; k++) {
+      final m = marks[k] as Map;
+      final marker = m['k'] != 'pen';
+      final paint = Paint()
+        ..color = Color(((m['c'] ?? 0xFFFFEB3B) as num).toInt()).withValues(alpha: marker ? .42 : .95)
+        ..strokeWidth = (marker ? .035 : .008) * size.width
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round
+        ..style = PaintingStyle.stroke;
+      final l = pts[k];
+      if (l.isEmpty) continue;
+      final path = Path()..moveTo(l.first.dx * size.width, l.first.dy * size.height);
+      for (final o in l.skip(1)) {
+        path.lineTo(o.dx * size.width, o.dy * size.height);
+      }
+      if (l.length == 1) path.lineTo(l.first.dx * size.width + .5, l.first.dy * size.height);
+      canvas.drawPath(path, paint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => true;
+}
+
+Future<(Uint8List, double)?> _loadWithRatio(String id) async {
+  final b = await images.load(id);
+  if (b == null) return null;
+  final codec = await ui.instantiateImageCodec(b);
+  final f = await codec.getNextFrame();
+  return (b, f.image.width / f.image.height);
+}
+
+/// Shows a saved question photo with its highlights. Tap to see it full screen.
 class QImage extends StatelessWidget {
   final String id;
   final double? height;
-  const QImage(this.id, {super.key, this.height});
+  final List? marks;
+  const QImage(this.id, {super.key, this.height, this.marks});
+
+  static Widget framed(Uint8List b, double ratio, List? marks) => AspectRatio(
+        aspectRatio: ratio,
+        child: Stack(fit: StackFit.expand, children: [
+          Image.memory(b, fit: BoxFit.fill),
+          if (marks != null && marks.isNotEmpty) CustomPaint(painter: MarksPainter(marks)),
+        ]),
+      );
+
   @override
-  Widget build(BuildContext context) => FutureBuilder<Uint8List?>(
-        future: images.load(id),
+  Widget build(BuildContext context) => FutureBuilder<(Uint8List, double)?>(
+        future: _loadWithRatio(id),
         builder: (c, s) {
           if (s.connectionState != ConnectionState.done) {
             return SizedBox(height: height ?? 160, child: const Center(child: CircularProgressIndicator(strokeWidth: 2)));
           }
-          final b = s.data;
-          if (b == null) {
+          final d = s.data;
+          if (d == null) {
             return Container(
               height: 60,
               alignment: Alignment.center,
@@ -37,18 +93,121 @@ class QImage extends StatelessWidget {
                 builder: (_) => Scaffold(
                       backgroundColor: Colors.black,
                       appBar: AppBar(backgroundColor: Colors.black, foregroundColor: Colors.white),
-                      body: InteractiveViewer(maxScale: 5, child: Center(child: Image.memory(b))),
+                      body: InteractiveViewer(maxScale: 5, child: Center(child: framed(d.$1, d.$2, marks))),
                     ))),
             child: ClipRRect(
               borderRadius: BorderRadius.circular(10),
               child: ConstrainedBox(
                 constraints: BoxConstraints(maxHeight: height ?? 260),
-                child: Image.memory(b, fit: BoxFit.contain, width: double.infinity),
+                child: Center(child: framed(d.$1, d.$2, marks)),
               ),
             ),
           );
         },
       );
+}
+
+/// Draw on the photo to mark where the mistake was.
+class HighlightEditor extends StatefulWidget {
+  final String imageId;
+  final List initial;
+  const HighlightEditor(this.imageId, this.initial, {super.key});
+  @override
+  State<HighlightEditor> createState() => _HighlightEditorState();
+}
+
+class _HighlightEditorState extends State<HighlightEditor> {
+  late List<Map<String, dynamic>> marks = [for (final m in widget.initial) Map<String, dynamic>.from(m as Map)];
+  int color = 0xFFFFEB3B;
+  String kind = 'marker';
+
+  void _add(Offset local, Size size, {bool start = false}) {
+    final x = (local.dx / size.width).clamp(0.0, 1.0), y = (local.dy / size.height).clamp(0.0, 1.0);
+    setState(() {
+      if (start) marks.add({'c': color, 'k': kind, 'p': <double>[]});
+      (marks.last['p'] as List).addAll([double.parse(x.toStringAsFixed(3)), double.parse(y.toStringAsFixed(3))]);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    const colors = [0xFFFFEB3B, 0xFFFF5252, 0xFF4CAF50, 0xFF40C4FF];
+    return Scaffold(
+      backgroundColor: Colors.black,
+      appBar: AppBar(
+        backgroundColor: Colors.black,
+        foregroundColor: Colors.white,
+        title: const Text('Galti highlight karo'),
+        actions: [
+          IconButton(icon: const Icon(Icons.undo), onPressed: marks.isEmpty ? null : () => setState(() => marks.removeLast())),
+          TextButton(onPressed: () => Navigator.pop(context, marks), child: const Text('Done', style: TextStyle(color: Colors.white, fontSize: 16))),
+        ],
+      ),
+      body: Column(children: [
+        Expanded(
+          child: FutureBuilder<(Uint8List, double)?>(
+            future: _loadWithRatio(widget.imageId),
+            builder: (c, s) {
+              final d = s.data;
+              if (d == null) return const Center(child: CircularProgressIndicator());
+              return Center(
+                child: AspectRatio(
+                  aspectRatio: d.$2,
+                  child: LayoutBuilder(builder: (c, box) {
+                    final size = Size(box.maxWidth, box.maxHeight);
+                    return GestureDetector(
+                      onPanStart: (e) => _add(e.localPosition, size, start: true),
+                      onPanUpdate: (e) => _add(e.localPosition, size),
+                      child: Stack(fit: StackFit.expand, children: [
+                        Image.memory(d.$1, fit: BoxFit.fill),
+                        CustomPaint(painter: MarksPainter(marks)),
+                      ]),
+                    );
+                  }),
+                ),
+              );
+            },
+          ),
+        ),
+        SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Row(children: [
+              for (final k in ['marker', 'pen'])
+                Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: ChoiceChip(label: Text(k == 'marker' ? '🖍️ Marker' : '✏️ Pen'), selected: kind == k, onSelected: (_) => setState(() => kind = k)),
+                ),
+              const Spacer(),
+              for (final c in colors)
+                GestureDetector(
+                  onTap: () => setState(() => color = c),
+                  child: Container(
+                    width: 30,
+                    height: 30,
+                    margin: const EdgeInsets.only(left: 8),
+                    decoration: BoxDecoration(color: Color(c), shape: BoxShape.circle, border: Border.all(color: Colors.white, width: color == c ? 3 : 0)),
+                  ),
+                ),
+            ]),
+          ),
+        ),
+      ]),
+    );
+  }
+}
+
+/// Text with *starred* parts shown highlighted.
+Widget hiText(String text, TextStyle style) {
+  final spans = <TextSpan>[];
+  final parts = text.split('*');
+  for (var i = 0; i < parts.length; i++) {
+    if (parts[i].isEmpty) continue;
+    spans.add(TextSpan(
+        text: parts[i],
+        style: i.isOdd ? style.copyWith(backgroundColor: const Color(0x99FFEB3B), color: P.light ? Colors.black : Colors.white, fontWeight: FontWeight.w700) : style));
+  }
+  return Text.rich(TextSpan(children: spans));
 }
 
 Future<void> mistakeDialog(BuildContext context, {Doc? m, String? chapterId, String? subjectId, String? mockId, String? section}) async {
@@ -59,6 +218,7 @@ Future<void> mistakeDialog(BuildContext context, {Doc? m, String? chapterId, Str
   var subj = (m?['subjectId'] ?? subjectId) as String?;
   var chap = (m?['chapterId'] ?? chapterId) as String?;
   var imageId = m?['imageId'] as String?;
+  var marks = List.of((m?['marks'] as List?) ?? const []);
   var busy = false;
   final ok = await showDialog<bool>(
     context: context,
@@ -85,8 +245,21 @@ Future<void> mistakeDialog(BuildContext context, {Doc? m, String? chapterId, Str
               child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                 const Lab('Question ki photo (optional)'),
                 if (imageId != null) ...[
-                  QImage(imageId!, height: 180),
-                  TextButton(onPressed: () => set(() => imageId = null), child: const Text('Photo hatao', style: TextStyle(color: cRed))),
+                  QImage(imageId!, height: 180, marks: marks, key: ValueKey(marks.length)),
+                  Row(children: [
+                    Expanded(
+                      child: Btn('🖍️ Galti highlight karo', small: true, onTap: () async {
+                        final r = await Navigator.of(c).push<List>(MaterialPageRoute(builder: (_) => HighlightEditor(imageId!, marks)));
+                        if (r != null) set(() => marks = r);
+                      }),
+                    ),
+                    TextButton(
+                        onPressed: () => set(() {
+                              imageId = null;
+                              marks = [];
+                            }),
+                        child: const Text('Photo hatao', style: TextStyle(color: cRed))),
+                  ]),
                 ] else
                   Row(children: [
                     Expanded(child: Btn(busy ? 'Ruko…' : '📷 Camera', ghost: true, expand: true, onTap: busy ? null : () => pick(true))),
@@ -94,9 +267,9 @@ Future<void> mistakeDialog(BuildContext context, {Doc? m, String? chapterId, Str
                     Expanded(child: Btn(busy ? 'Ruko…' : '🖼️ Gallery', ghost: true, expand: true, onTap: busy ? null : () => pick(false))),
                   ]),
                 const SizedBox(height: 10),
-                TextField(controller: q, maxLines: 3, decoration: const InputDecoration(hintText: 'Question (text) — photo di hai to chhota sa likh do')),
+                TextField(controller: q, maxLines: 3, decoration: const InputDecoration(hintText: 'Question (text). Galat hissa *star* ke beech likho to highlight hoga')),
                 const SizedBox(height: 8),
-                TextField(controller: why, maxLines: 2, decoration: const InputDecoration(hintText: 'Maine kya galti ki thi?')),
+                TextField(controller: why, maxLines: 2, decoration: const InputDecoration(hintText: 'Maine kya galti ki thi? (*star* = highlight)')),
                 const SizedBox(height: 8),
                 TextField(controller: right, maxLines: 2, decoration: const InputDecoration(hintText: 'Sahi answer / sahi tarika')),
                 const SizedBox(height: 10),
@@ -148,6 +321,7 @@ Future<void> mistakeDialog(BuildContext context, {Doc? m, String? chapterId, Str
   final doc = {
     'question': q.text.trim(),
     'imageId': imageId,
+    'marks': imageId == null ? [] : marks,
     'right': right.text.trim(),
     'why': why.text.trim(),
     'type': type,
@@ -190,11 +364,18 @@ class MistakeCard extends StatelessWidget {
           Text('${m['date'] ?? ''}', style: ts(10.5, c: P.muted)),
         ]),
         const SizedBox(height: 9),
-        if (m['imageId'] is String) Padding(padding: const EdgeInsets.only(bottom: 8), child: QImage(m['imageId'], height: 200)),
-        if ('${m['question'] ?? ''}'.isNotEmpty) Text('${m['question']}', style: ts(14, w: FontWeight.w600, h: 1.4)),
+        if (m['imageId'] is String) Padding(padding: const EdgeInsets.only(bottom: 8), child: QImage(m['imageId'], height: 200, marks: m['marks'] as List?)),
+        if ('${m['question'] ?? ''}'.isNotEmpty) hiText('${m['question']}', ts(14, w: FontWeight.w600, h: 1.4)),
         const SizedBox(height: 6),
         if ('${m['mine'] ?? ''}'.isNotEmpty) Text('❌ Mera: ${m['mine']}', style: ts(12.5, c: cRed)),
-        if ('${m['why'] ?? ''}'.isNotEmpty) Text('⚠️ Galti: ${m['why']}', style: ts(12.5, c: cAmber, h: 1.4)),
+        if ('${m['why'] ?? ''}'.isNotEmpty)
+          Container(
+            width: double.infinity,
+            margin: const EdgeInsets.only(top: 4),
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(color: const Color(0x33FFEB3B), borderRadius: BorderRadius.circular(8), border: const Border(left: BorderSide(color: Color(0xFFFFC107), width: 3))),
+            child: hiText('⚠️ Galti: ${m['why']}', ts(12.5, h: 1.4)),
+          ),
         if ('${m['right'] ?? ''}'.isNotEmpty) Text('✅ Sahi: ${m['right']}', style: ts(12.5, c: cGreen, h: 1.4)),
         Row(children: [
           Text('Practice: ${m['retries'] ?? 0} baar', style: ts(11, c: P.muted)),
@@ -290,8 +471,8 @@ class _PracticePageState extends State<PracticePage> {
               if (ch != null) Text('${ch['name']}', style: ts(11.5, c: P.muted)),
             ]),
             const SizedBox(height: 10),
-            if (m['imageId'] is String) Padding(padding: const EdgeInsets.only(bottom: 10), child: QImage(m['imageId'], height: 340)),
-            if ('${m['question'] ?? ''}'.isNotEmpty) Text('${m['question']}', style: ts(16, w: FontWeight.w600, h: 1.45)),
+            if (m['imageId'] is String) Padding(padding: const EdgeInsets.only(bottom: 10), child: QImage(m['imageId'], height: 340, marks: m['marks'] as List?)),
+            if ('${m['question'] ?? ''}'.isNotEmpty) hiText('${m['question']}', ts(16, w: FontWeight.w600, h: 1.45)),
           ]),
         ),
         const SizedBox(height: 14),
@@ -322,59 +503,136 @@ class _PracticePageState extends State<PracticePage> {
   }
 }
 
-class MistakesPage extends StatefulWidget {
-  const MistakesPage({super.key});
-  @override
-  State<MistakesPage> createState() => _MistakesPageState();
-}
+int _openCount(bool Function(Doc) f) => store.all('mistakes', (m) => m['fixed'] != true && f(m)).length;
 
-class _MistakesPageState extends State<MistakesPage> {
-  int status = 0; // 0 open, 1 fixed, 2 all
-  int source = 0; // 0 all, 1 practice, 2 mock
-  String? subj;
+/// Mistake Notebook: subjects → chapters → galtiyan.
+class MistakesPage extends StatelessWidget {
+  const MistakesPage({super.key});
 
   @override
   Widget build(BuildContext context) {
     watch(context);
     final subs = subjects();
-    final l = store.all('mistakes', (m) {
-      if (status == 0 && m['fixed'] == true) return false;
-      if (status == 1 && m['fixed'] != true) return false;
-      if (source == 1 && m['source'] == 'mock') return false;
-      if (source == 2 && m['source'] != 'mock') return false;
-      if (subj != null && m['subjectId'] != subj) return false;
-      return true;
-    });
-    l.sort((a, b) => '${b['date']}'.compareTo('${a['date']}'));
     final all = store.all('mistakes');
-    final open = all.where((m) => m['fixed'] != true).length;
-    final types = {for (final t in mistakeTypes) t: all.where((m) => m['type'] == t && m['fixed'] != true).length};
+    final open = all.where((m) => m['fixed'] != true).toList();
     return PageBody([
-      PageHeader('📕 Mistake Notebook', subtitle: '$open khuli galtiyan · ${all.length - open} fixed', actions: [
-        Btn('▶ Practice (${l.length})', color: cViolet, onTap: l.isEmpty ? null : () => openPractice(context, l.reversed.toList())),
-        Btn('+ Galti', onTap: () => mistakeDialog(context)),
+      PageHeader('📕 Mistake Notebook', subtitle: '${open.length} khuli galtiyan · ${all.length - open.length} fixed', actions: [
+        Btn('▶ Sab ki practice', color: cViolet, onTap: open.isEmpty ? null : () => openPractice(context, open)),
       ]),
-      if (all.isNotEmpty)
-        SCard(
-          child: Wrap(spacing: 18, runSpacing: 8, children: [
-            for (final e in types.entries)
-              Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-                Text('${e.value}', style: ts(20, w: FontWeight.w800)),
-                Text('${e.key} galtiyan', style: ts(11, c: P.muted)),
-              ]),
-          ]),
-        ),
-      const Alert('▶ Practice: filter ke hisaab se saare galat questions ek-ek karke aayenge. 2 baar lagatar sahi = Fixed.', color: cViolet),
-      Wrap(spacing: 14, runSpacing: 10, children: [
-        FilterChips(const ['Khuli', 'Fixed', 'Sab'], status, (i) => setState(() => status = i)),
-        FilterChips(const ['Sab source', 'Practice', 'Mock'], source, (i) => setState(() => source = i)),
-        FilterChips(['Sab subjects', for (final s in subs) '${s['name']}'], subj == null ? 0 : subs.indexWhere((s) => s['id'] == subj) + 1,
-            (i) => setState(() => subj = i == 0 ? null : subs[i - 1]['id'])),
-      ]),
-      if (l.isEmpty)
-        SCard(child: Text(all.isEmpty ? 'Abhi koi galti nahi likhi. Chapter ke "Galtiyan" tab se ya yahan "+ Galti" se save karo.' : 'Is filter mein kuch nahi.', style: ts(13, c: P.muted))),
-      for (final m in l) MistakeCard(m, key: ValueKey(m['id'])),
       if (subs.isEmpty) Btn('Pehle subjects add karo', ghost: true, onTap: () => Shell.of(context)?.go(1)),
+      LayoutBuilder(builder: (c, box) {
+        final cols = box.maxWidth > 900 ? 4 : 2;
+        final w = (box.maxWidth - (cols - 1) * 12) / cols;
+        return Wrap(spacing: 12, runSpacing: 12, children: [
+          for (var i = 0; i < subs.length; i++)
+            SizedBox(
+              width: w,
+              child: SCard(
+                onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => SubjectMistakesPage(subs[i]['id']))),
+                borderColor: subjectColor(i).withValues(alpha: .5),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text('${subs[i]['emoji'] ?? '📘'}', style: const TextStyle(fontSize: 30)),
+                  const SizedBox(height: 8),
+                  Text('${subs[i]['name']}', style: ts(15, w: FontWeight.w700), maxLines: 2, overflow: TextOverflow.ellipsis),
+                  const SizedBox(height: 4),
+                  Text('${_openCount((m) => m['subjectId'] == subs[i]['id'])} galtiyan', style: ts(12, c: P.muted)),
+                ]),
+              ),
+            ),
+        ]);
+      }),
+      if (all.any((m) => m['subjectId'] == null || store.get('subjects', m['subjectId']) == null))
+        SCard(
+          onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ChapterMistakesPage(null, null))),
+          child: Text('📎 Bina subject wali galtiyan (${all.where((m) => m['subjectId'] == null || store.get('subjects', m['subjectId']) == null).length})', style: ts(13.5)),
+        ),
     ]);
+  }
+}
+
+class SubjectMistakesPage extends StatelessWidget {
+  final String subjectId;
+  const SubjectMistakesPage(this.subjectId, {super.key});
+  @override
+  Widget build(BuildContext context) {
+    watch(context);
+    final s = store.get('subjects', subjectId);
+    final chs = chaptersOf(subjectId);
+    final open = store.all('mistakes', (m) => m['subjectId'] == subjectId && m['fixed'] != true);
+    return BgScaffold(
+      title: '${s?['emoji'] ?? ''} ${s?['name'] ?? ''}',
+      body: ListView(padding: const EdgeInsets.fromLTRB(14, 4, 14, 30), children: [
+        if (open.isNotEmpty) Padding(padding: const EdgeInsets.only(bottom: 12), child: Btn('▶ ${s?['name']} ki practice (${open.length})', color: cViolet, expand: true, onTap: () => openPractice(context, open))),
+        if (chs.isEmpty) Text('Is subject mein koi chapter nahi. Subjects page pe chapter add karo.', style: ts(13, c: P.muted)),
+        for (final ch in chs)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: SCard(
+              onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => ChapterMistakesPage(subjectId, ch['id']))),
+              child: Row(children: [
+                Expanded(child: Text('${ch['name']}', style: ts(14, w: FontWeight.w600))),
+                Builder(builder: (_) {
+                  final n = _openCount((m) => m['chapterId'] == ch['id']);
+                  return n == 0 ? Text('0', style: ts(12, c: P.muted)) : Pill('$n', cRed, size: 12);
+                }),
+                const SizedBox(width: 6),
+                Icon(Icons.chevron_right, color: P.muted),
+              ]),
+            ),
+          ),
+        if (store.all('mistakes', (m) => m['subjectId'] == subjectId && m['chapterId'] == null).isNotEmpty)
+          SCard(
+            onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => ChapterMistakesPage(subjectId, null))),
+            child: Text('📎 Bina chapter wali galtiyan', style: ts(13.5)),
+          ),
+      ]),
+    );
+  }
+}
+
+/// One chapter's mistakes: add photo/text, highlight, practice.
+class ChapterMistakesPage extends StatefulWidget {
+  final String? subjectId, chapterId;
+  const ChapterMistakesPage(this.subjectId, this.chapterId, {super.key});
+  @override
+  State<ChapterMistakesPage> createState() => _ChapterMistakesPageState();
+}
+
+class _ChapterMistakesPageState extends State<ChapterMistakesPage> {
+  bool showFixed = false;
+  @override
+  Widget build(BuildContext context) {
+    watch(context);
+    final ch = widget.chapterId == null ? null : store.get('chapters', widget.chapterId!);
+    final all = store.all('mistakes', (m) {
+      if (widget.chapterId != null) return m['chapterId'] == widget.chapterId;
+      if (widget.subjectId != null) return m['subjectId'] == widget.subjectId && m['chapterId'] == null;
+      return m['subjectId'] == null || store.get('subjects', m['subjectId']) == null;
+    })
+      ..sort((a, b) => '${b['date']}'.compareTo('${a['date']}'));
+    final l = all.where((m) => showFixed || m['fixed'] != true).toList();
+    final open = all.where((m) => m['fixed'] != true).toList();
+    return BgScaffold(
+      title: ch == null ? 'Galtiyan' : '${ch['name']}',
+      body: ListView(padding: const EdgeInsets.fromLTRB(14, 4, 14, 30), children: [
+        Row(children: [
+          Expanded(child: Btn('📷 + Galat question', expand: true, onTap: () => mistakeDialog(context, chapterId: widget.chapterId, subjectId: widget.subjectId))),
+          if (open.isNotEmpty) ...[
+            const SizedBox(width: 8),
+            Btn('▶ Practice (${open.length})', color: cViolet, onTap: () => openPractice(context, open)),
+          ],
+        ]),
+        const SizedBox(height: 10),
+        if (all.length != open.length)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton(
+                onPressed: () => setState(() => showFixed = !showFixed),
+                child: Text(showFixed ? 'Fixed wali chhupao' : 'Fixed wali bhi dikhao (${all.length - open.length})', style: ts(12.5, c: P.accent))),
+          ),
+        if (l.isEmpty) Text('Yahan galat questions ka screenshot ya text save karo, aur galti wala hissa highlight karo.', style: ts(13, c: P.muted)),
+        for (final m in l) Padding(padding: const EdgeInsets.only(bottom: 10), child: MistakeCard(m, key: ValueKey(m['id']))),
+      ]),
+    );
   }
 }

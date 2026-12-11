@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:tracker/data/store.dart';
+import 'package:tracker/logic/pwidgets.dart';
 import 'package:tracker/logic/rules.dart';
 import 'package:tracker/main.dart';
 import 'package:tracker/ui/pages/subjects.dart';
@@ -67,7 +68,9 @@ void main() {
     final c = store.add('chapters', {'subjectId': s, 'name': 'Percentage', 'order': 0});
     store.add('topics', {'chapterId': c, 'name': 'Basics', 'done': true, 'order': 0});
     store.add('mistakes', {'question': 'Q?', 'subjectId': s, 'chapterId': c, 'date': todayKey});
-    for (final name in ['Dashboard', 'Subjects', 'Plan kal', 'Mocks', 'Focus', 'Galtiyan', 'Settings']) {
+    store.add('exams', {'name': 'SSSC CGL', 'status': 'filled', 'fee': 100, 'examDate': dkey(today().add(const Duration(days: 40)))});
+    store.add('chapters', {'subjectId': s, 'name': 'Ratio', 'order': 1, 'status': 'ns'});
+    for (final name in ['Dashboard', 'Subjects', 'Plan kal', 'Mocks', 'Focus', 'Galtiyan', 'Settings', 'Exam forms', 'Widgets']) {
       await t.tap(find.byTooltip(name));
       await t.pump();
       expect(t.takeException(), isNull, reason: name);
@@ -79,6 +82,51 @@ void main() {
     await t.pumpAndSettle();
     expect(find.text('Basics'), findsOneWidget);
     expect(t.takeException(), isNull);
+    // a not-started chapter opens with one tap too
+    await t.pageBack();
+    await t.pumpAndSettle();
+    await t.tap(find.text('Ratio'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('Ratio'), findsWidgets);
+    expect(find.byType(BackButton), findsOneWidget);
+    expect(t.takeException(), isNull);
+    // mistakes: subjects -> chapters -> chapter
+    await t.pageBack();
+    await t.pumpAndSettle();
+    await t.tap(find.byTooltip('Galtiyan'));
+    await t.pump();
+    await t.tap(find.text('Quant').first);
+    await t.pumpAndSettle();
+    await t.tap(find.text('Percentage').first);
+    await t.pumpAndSettle();
+    expect(find.text('Q?'), findsWidgets);
+    expect(t.takeException(), isNull);
+  });
+
+  test('streak tap, manual next revision, progress widgets', () async {
+    SharedPreferences.setMockInitialValues({});
+    await store.load();
+    expect(streak(), 0);
+    expect(checkInToday(), isTrue);
+    expect(streak(), 1);
+    expect(checkInToday(), isFalse);
+    final s = store.add('subjects', {'name': 'GK', 'order': 0});
+    final c = store.add('chapters', {'subjectId': s, 'name': 'Rivers', 'status': 'done', 'statusManual': true, 'doneAt': todayKey, 'order': 0});
+    final want = today().add(const Duration(days: 3));
+    store.update('chapters', c, {'nextRev': dkey(want)});
+    expect(nextRevisionDate(store.get('chapters', c)!..['id'] = c), want);
+    markRevised(c);
+    expect(store.get('chapters', c)!['nextRev'], isNull);
+    seedPWidgets();
+    expect(pwidgets().length, 3);
+    final syl = resolvePW(store.get('pwidgets', 'pw_syl')!);
+    expect(syl.filled, 1);
+    expect(syl.total, 1);
+    final ex = resolvePW({'type': 'date', 'startDate': dkey(today().subtract(const Duration(days: 10))), 'endDate': dkey(today().add(const Duration(days: 20)))});
+    expect(ex.total, 30);
+    expect(ex.filled, 10);
+    expect(ex.label, '20 din bache');
+    expect(ex.toJson().containsKey('endMs'), isTrue);
   });
 
   test('revision 5/11/21 schedule, auto target, tick counts as revision', () async {

@@ -10,7 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 ///   _d : true when deleted (soft delete so deletes also sync)
 const kCollections = [
   'settings', 'cutoffs', 'subjects', 'chapters', 'topics', 'formulas',
-  'mistakes', 'targets', 'logs', 'subjtime', 'mocks', 'badges', 'badgedefs',
+  'mistakes', 'targets', 'logs', 'subjtime', 'mocks', 'badges', 'badgedefs', 'pwidgets', 'exams',
 ];
 
 typedef Doc = Map<String, dynamic>;

@@ -1,19 +1,20 @@
 package com.sssc.tracker
 
+import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.content.Context
+import android.content.Intent
 import android.content.SharedPreferences
 import android.graphics.Color
 import android.net.Uri
+import android.os.Build
 import android.util.TypedValue
 import android.view.View
 import android.widget.RemoteViews
-import es.antonborri.home_widget.HomeWidgetBackgroundIntent
 import es.antonborri.home_widget.HomeWidgetLaunchIntent
 import es.antonborri.home_widget.HomeWidgetProvider
 
 class StudyWidgetProvider : HomeWidgetProvider() {
-    private val rowIds = intArrayOf(R.id.w_t0, R.id.w_t1, R.id.w_t2, R.id.w_t3, R.id.w_t4, R.id.w_t5)
 
     override fun onUpdate(
         context: Context,
@@ -49,29 +50,27 @@ class StudyWidgetProvider : HomeWidgetProvider() {
             v.setViewVisibility(R.id.w_top, if (showStreak) View.VISIBLE else View.GONE)
             v.setViewVisibility(R.id.w_targets_box, if (showTargets) View.VISIBLE else View.GONE)
 
-            val count = widgetData.getInt("tCount", 0)
-            v.setViewVisibility(R.id.w_empty, if (count == 0) View.VISIBLE else View.GONE)
-            for (i in rowIds.indices) {
-                val row = rowIds[i]
-                if (i < count) {
-                    val done = widgetData.getBoolean("t${i}_done", false)
-                    val title = widgetData.getString("t${i}_title", "") ?: ""
-                    val tid = widgetData.getString("t${i}_id", "") ?: ""
-                    v.setViewVisibility(row, View.VISIBLE)
-                    v.setTextViewText(row, (if (done) "☑  " else "☐  ") + title)
-                    v.setTextColor(row, if (done) muted else main)
-                    v.setTextViewTextSize(row, TypedValue.COMPLEX_UNIT_SP, 14f * scale)
-                    v.setOnClickPendingIntent(
-                        row,
-                        HomeWidgetBackgroundIntent.getBroadcast(context, Uri.parse("sssc://toggle?id=" + Uri.encode(tid)))
-                    )
-                } else {
-                    v.setViewVisibility(row, View.GONE)
-                }
-            }
-            v.setOnClickPendingIntent(R.id.w_top, HomeWidgetLaunchIntent.getActivity(context, MainActivity::class.java))
+            // scrollable list with every target
+            val svc = Intent(context, TodoListService::class.java)
+            svc.putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)
+            svc.data = Uri.parse(svc.toUri(Intent.URI_INTENT_SCHEME))
+            v.setRemoteAdapter(R.id.w_list, svc)
+            v.setEmptyView(R.id.w_list, R.id.w_empty)
+
+            var flags = PendingIntent.FLAG_UPDATE_CURRENT
+            if (Build.VERSION.SDK_INT >= 31) flags = flags or PendingIntent.FLAG_MUTABLE
+            val tpl = Intent(context, TodoTapReceiver::class.java).setAction(TodoTapReceiver.ACTION_TOGGLE)
+            v.setPendingIntentTemplate(R.id.w_list, PendingIntent.getBroadcast(context, 1, tpl, flags))
+
+            var imm = PendingIntent.FLAG_UPDATE_CURRENT
+            if (Build.VERSION.SDK_INT >= 23) imm = imm or PendingIntent.FLAG_IMMUTABLE
+            val ci = Intent(context, TodoTapReceiver::class.java).setAction(TodoTapReceiver.ACTION_CHECKIN)
+            v.setOnClickPendingIntent(R.id.w_streak_box, PendingIntent.getBroadcast(context, 2, ci, imm))
+            v.setOnClickPendingIntent(R.id.w_add, HomeWidgetLaunchIntent.getActivity(context, MainActivity::class.java, Uri.parse("sssc://addtarget")))
             v.setOnClickPendingIntent(R.id.w_targets_title, HomeWidgetLaunchIntent.getActivity(context, MainActivity::class.java))
+            v.setOnClickPendingIntent(R.id.w_days, HomeWidgetLaunchIntent.getActivity(context, MainActivity::class.java))
             appWidgetManager.updateAppWidget(id, v)
         }
+        appWidgetManager.notifyAppWidgetViewDataChanged(appWidgetIds, R.id.w_list)
     }
 }

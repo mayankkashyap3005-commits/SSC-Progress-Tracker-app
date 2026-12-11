@@ -415,37 +415,10 @@ class SettingsPage extends StatelessWidget {
       );
 
   Widget _misc() {
-    final op = store.s<num>('widgetOpacity', 90).toDouble();
-    final bg = store.s<num>('widgetBg', 0xFF17171D).toInt();
-    final size = store.s<String>('widgetTextSize', 'normal');
-    const bgs = [0xFF17171D, 0xFF000000, 0xFFFFFFFF, 0xFF0E1C33, 0xFF3B1A6E, 0xFF13281E, 0xFFE8618C, 0xFF338CED];
     return SCard(
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         const H3('📱 Home screen widget'),
-        if (!isAndroid) Padding(padding: const EdgeInsets.only(bottom: 10), child: Text('Widget sirf phone app mein hota hai.', style: ts(11.5, c: P.muted))),
-        const Lab('Kya dikhe'),
-        Seg(const ['Streak', 'Targets', 'Dono'], ['streak', 'targets', 'both'].indexOf(store.s<String>('widgetStyle', 'both')),
-            (i) => store.setSetting('widgetStyle', ['streak', 'targets', 'both'][i])),
-        const SizedBox(height: 12),
-        const Lab('Background colour'),
-        Wrap(spacing: 8, runSpacing: 8, children: [
-          for (final c in bgs)
-            GestureDetector(
-              onTap: () => store.setSetting('widgetBg', c),
-              child: Container(
-                width: 30,
-                height: 30,
-                decoration: BoxDecoration(color: Color(c), shape: BoxShape.circle, border: Border.all(color: bg == c ? P.accent : P.border, width: bg == c ? 3 : 1)),
-              ),
-            ),
-        ]),
-        const SizedBox(height: 12),
-        _row('Opacity (kitna dikhe)', Text('${op.round()}%', style: ts(13, w: FontWeight.w700))),
-        Slider(value: op.clamp(0, 100), min: 0, max: 100, divisions: 20, onChanged: (v) => store.setSetting('widgetOpacity', v.round())),
-        const Lab('Text size'),
-        Seg(const ['Chhota', 'Normal', 'Bada'], ['small', 'normal', 'large'].indexOf(size), (i) => store.setSetting('widgetTextSize', ['small', 'normal', 'large'][i])),
-        const SizedBox(height: 10),
-        Text('Widget pe target ko tap karke wahin tick kar sakte ho, app kholne ki zarurat nahi.', style: ts(11.5, c: P.muted)),
+        Text('Widget ki saari settings ab niche 🧩 Widgets tab mein hain.', style: ts(12, c: P.muted)),
         const SizedBox(height: 14),
         const H3('📴 Offline'),
         _row('Offline mode', _switch('offlineMode', true), sub: 'Bina net ke sab kaam karega, net aane pe sync'),

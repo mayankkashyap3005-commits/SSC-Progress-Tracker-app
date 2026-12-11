@@ -3,12 +3,15 @@ import 'package:material_ui/material_ui.dart';
 import '../data/sync.dart';
 import '../logic/rules.dart';
 import 'pages/dashboard.dart';
+import 'pages/exams.dart';
 import 'pages/focus.dart';
 import 'pages/mistakes.dart';
 import 'pages/mocks.dart';
 import 'pages/plan.dart';
 import 'pages/settings.dart';
 import 'pages/subjects.dart';
+import 'pages/widgets.dart';
+import '../platform/phone.dart';
 import 'theme.dart';
 import 'widgets/common.dart';
 
@@ -25,6 +28,8 @@ const navItems = [
   NavItem('⏱️', 'Focus'),
   NavItem('📕', 'Galtiyan'),
   NavItem('⚙️', 'Settings'),
+  NavItem('📝', 'Exam forms'),
+  NavItem('🧩', 'Widgets'),
 ];
 
 class Shell extends StatefulWidget {
@@ -35,7 +40,7 @@ class Shell extends StatefulWidget {
 }
 
 class _ShellState extends State<Shell> {
-  int page = (int.tryParse(Uri.base.queryParameters['page'] ?? '') ?? 0).clamp(0, 6);
+  int page = (int.tryParse(Uri.base.queryParameters['page'] ?? '') ?? 0).clamp(0, 8);
   void go(int i) => setState(() => page = i);
 
   Widget _page() {
@@ -52,6 +57,10 @@ class _ShellState extends State<Shell> {
         return const FocusPage();
       case 5:
         return const MistakesPage();
+      case 7:
+        return const ExamsPage();
+      case 8:
+        return const WidgetsPage();
       default:
         return const SettingsPage();
     }
@@ -60,7 +69,32 @@ class _ShellState extends State<Shell> {
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _badges());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _badges();
+      _onLaunch();
+    });
+    phone.launchUri.addListener(_onLaunch);
+  }
+
+  @override
+  void dispose() {
+    phone.launchUri.removeListener(_onLaunch);
+    super.dispose();
+  }
+
+  /// App opened from a home-screen widget.
+  void _onLaunch() {
+    final u = phone.launchUri.value;
+    if (u == null || !mounted) return;
+    phone.launchUri.value = null;
+    if (u.host == 'widgets') {
+      go(8);
+    } else if (u.host == 'addtarget') {
+      go(0);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) quickAddTarget(context);
+      });
+    }
   }
 
   void _badges() {
@@ -107,7 +141,7 @@ class _ShellState extends State<Shell> {
       ]);
     }
     // phone: bottom nav with 5 items, "More" holds the rest
-    const main = [0, 1, 3, 4];
+    const main = [0, 1, 4, 8];
     final sel = main.contains(page) ? main.indexOf(page) : 4;
     return Column(children: [
       Expanded(child: body),
@@ -142,7 +176,7 @@ class _ShellState extends State<Shell> {
       context: context,
       builder: (c) => SafeArea(
         child: Column(mainAxisSize: MainAxisSize.min, children: [
-          for (final i in [2, 5, 6])
+          for (final i in [3, 2, 5, 7, 6])
             ListTile(
               leading: Text(navItems[i].emoji, style: const TextStyle(fontSize: 22)),
               title: Text(navItems[i].name, style: ts(15)),

@@ -126,6 +126,8 @@ List<int> revIntervals([String? subjectId]) {
 /// Next revision due date for a done chapter, or null.
 DateTime? nextRevisionDate(Doc ch) {
   if (chapterStatus(ch) != 'done') return null;
+  final manual = parseDate(ch['nextRev']);
+  if (manual != null) return DateTime(manual.year, manual.month, manual.day);
   final done = parseDate(ch['doneAt']) ?? parseDate(ch['lastRevised']);
   if (done == null) return null;
   final ints = revIntervals(ch['subjectId'] as String?);
@@ -160,6 +162,7 @@ void markRevised(String chapterId) {
   store.update('chapters', chapterId, {
     'lastRevised': DateTime.now().toIso8601String(),
     'revCount': ((ch['revCount'] ?? 0) as num).toInt() + 1,
+    'nextRev': null,
   });
   // tick today's auto revision target too
   final tid = 'rev_${todayKey}_$chapterId';
@@ -236,12 +239,23 @@ void addMinutes(String key, int delta) {
 
 void setLog(String key, String field, num value) => store.put('logs', key, {...logOf(key), field: value});
 
+/// A day counts for the streak if half the daily target was studied, or the user tapped the streak (check-in).
+bool dayCounts(String key) => logOf(key)['checkin'] == true || (minutesOn(key) >= dailyTarget / 2 && minutesOn(key) > 0);
+bool checkedInToday() => dayCounts(todayKey);
+
+/// Tap on streak: count today. Returns true if it was newly counted.
+bool checkInToday() {
+  if (dayCounts(todayKey)) return false;
+  store.put('logs', todayKey, {...logOf(todayKey), 'checkin': true});
+  return true;
+}
+
 int streak() {
   var n = 0;
   var d = today();
   // today counts only if already met, otherwise start from yesterday
-  if (minutesOn(dkey(d)) < dailyTarget / 2) d = d.subtract(const Duration(days: 1));
-  while (minutesOn(dkey(d)) >= dailyTarget / 2 && minutesOn(dkey(d)) > 0) {
+  if (!dayCounts(dkey(d))) d = d.subtract(const Duration(days: 1));
+  while (dayCounts(dkey(d))) {
     n++;
     d = d.subtract(const Duration(days: 1));
   }
