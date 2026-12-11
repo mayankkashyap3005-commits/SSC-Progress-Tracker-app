@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../data/store.dart';
 import '../../logic/rules.dart';
+import '../celebrate.dart';
 import '../theme.dart';
 import '../widgets/charts.dart';
 import '../shell.dart';
@@ -79,7 +80,7 @@ class _PlanPageState extends State<PlanPage> {
       decoration: BoxDecoration(color: P.input, borderRadius: BorderRadius.circular(12), border: Border.all(color: P.border)),
       child: Row(children: [
         GestureDetector(
-          onTap: () => toggleTarget(t['id']),
+          onTap: () => tickTarget(context, t['id']),
           child: Icon(t['done'] == true ? Icons.check_circle : Icons.radio_button_unchecked, color: t['done'] == true ? cGreen : P.muted, size: 21),
         ),
         const SizedBox(width: 10),

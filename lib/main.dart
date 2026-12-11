@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'data/store.dart';
 import 'data/sync.dart';
+import 'logic/pwidgets.dart';
 import 'logic/rules.dart';
 import 'platform/phone.dart';
 import 'ui/shell.dart';
@@ -14,6 +15,7 @@ import 'ui/widgets/common.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await store.load();
+  seedPWidgets();
   runApp(const App());
   sync.init(); // not awaited: app opens even when offline
   phone.init();

@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../data/store.dart';
 import '../../logic/rules.dart';
 import '../shell.dart';
+import '../celebrate.dart';
 import '../theme.dart';
 import '../widgets/charts.dart';
 import '../widgets/common.dart';
@@ -22,7 +23,7 @@ class DashboardPage extends StatelessWidget {
     return PageBody([
       PageHeader('$hello 👋', subtitle: '${store.s<String>('examName', 'SSSC 2027')} · ${fmtDateLong(today())}', actions: [
         StatChip('⏳ ${daysLeft()} din bache', fg: cAmber),
-        StatChip('🔥 ${streak()} din streak'),
+        GestureDetector(onTap: () => tapStreak(context), child: StatChip('🔥 ${streak()} din streak${checkedInToday() ? ' ✓' : ' · tap'}')),
         const SyncChip(),
       ]),
       SCard(
@@ -213,7 +214,7 @@ class TodayTargetsCard extends StatelessWidget {
         if (l.isEmpty) Padding(padding: const EdgeInsets.only(bottom: 8), child: Text('Aaj ke liye koi target nahi', style: ts(12.5, c: P.muted))),
         for (final t in l)
           InkWell(
-            onTap: () => toggleTarget(t['id']),
+            onTap: () => tickTarget(context, t['id']),
             child: Padding(
               padding: const EdgeInsets.symmetric(vertical: 5),
               child: Row(children: [

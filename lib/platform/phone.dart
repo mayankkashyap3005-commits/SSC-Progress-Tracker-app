@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/painting.dart' show Color;
@@ -10,6 +11,8 @@ import 'package:timezone/data/latest_all.dart' as tzdata;
 import 'package:timezone/timezone.dart' as tz;
 
 import '../data/store.dart';
+import '../logic/motivation.dart';
+import '../logic/pwidgets.dart';
 import '../logic/rules.dart';
 
 bool get isAndroid => !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
@@ -22,6 +25,9 @@ class Phone {
   final _notif = FlutterLocalNotificationsPlugin();
   final _auth = LocalAuthentication();
   bool _ready = false;
+
+  /// Set when the app is opened from a widget (sssc://widgets, sssc://addtarget).
+  final launchUri = ValueNotifier<Uri?>(null);
   Timer? _debounce;
   String _lastSig = '';
 
@@ -44,6 +50,14 @@ class Phone {
       await HomeWidget.registerInteractivityCallback(widgetTapCallback);
     } catch (e) {
       debugPrint('widget callback: $e');
+    }
+    try {
+      launchUri.value = await HomeWidget.initiallyLaunchedFromHomeWidget();
+      HomeWidget.widgetClicked.listen((u) {
+        if (u != null) launchUri.value = u;
+      });
+    } catch (e) {
+      debugPrint('widget launch: $e');
     }
     store.addListener(_onChange);
     _onChange();
@@ -91,15 +105,15 @@ class Phone {
       final n = _dueOn(d);
       final at = tz.TZDateTime(tz.local, d.year, d.month, d.day, hh, mm);
       if (n > 0 && at.isAfter(now)) {
-        await _schedule(id, at, '🔔 Revision time', '$n chapter${n > 1 ? 's' : ''} ka revision due hai. Aaj kar lo!');
+        await _schedule(id, at, pick(revTitles), fill(pick(revBodies), n, daysLeft()));
         if (store.s<bool>('secondReminder', true)) {
           final at2 = at.add(const Duration(hours: 4));
-          if (at2.isAfter(now)) await _schedule(id + 100, at2, '⏰ Revision abhi baaki?', 'Agar revision ho gaya to app mein ✓ laga do.');
+          if (at2.isAfter(now)) await _schedule(id + 100, at2, pick(nudgeTitles), fill(pick(nudgeBodies), n, daysLeft()));
         }
       }
       if (store.s<bool>('planReminder', false)) {
         final p = tz.TZDateTime(tz.local, d.year, d.month, d.day, 21, 30);
-        if (p.isAfter(now)) await _schedule(id + 200, p, '✅ Kal ka plan', 'Sone se pehle kal ke targets set kar lo.');
+        if (p.isAfter(now)) await _schedule(id + 200, p, pick(planTitles), pick(planBodies));
       }
       id++;
     }
@@ -117,18 +131,73 @@ class Phone {
   Future<void> testNotification() async {
     if (!_ready) return;
     await askNotificationPermission();
-    await _notif.show(id: 1, title: '🔔 Test reminder', body: 'Notifications chal rahe hain 👍', notificationDetails: const NotificationDetails(android: _channel));
+    await _notif.show(id: 1, title: pick(revTitles), body: fill(pick(revBodies), 3, daysLeft()), notificationDetails: const NotificationDetails(android: _channel));
   }
 
   // ---------- home screen widget ----------
+  static const todoWidget = 'com.sssc.tracker.StudyWidgetProvider';
+  static const progressWidget = 'com.sssc.tracker.ProgressWidgetProvider';
+
   Future<void> updateWidget() async {
     if (!isAndroid) return;
     try {
       await writeWidgetData();
-      await HomeWidget.updateWidget(qualifiedAndroidName: 'com.sssc.tracker.StudyWidgetProvider');
+      await HomeWidget.updateWidget(qualifiedAndroidName: todoWidget);
+      await writeProgressWidgets();
+      await HomeWidget.updateWidget(qualifiedAndroidName: progressWidget);
     } catch (e) {
       debugPrint('widget update failed: $e');
     }
+  }
+
+  /// Asks the launcher to put a widget on the home screen. Returns false if the phone can't.
+  Future<bool> pinTodoWidget() async {
+    if (!isAndroid) return false;
+    if (await HomeWidget.isRequestPinWidgetSupported() != true) return false;
+    await updateWidget();
+    await HomeWidget.requestPinWidget(qualifiedAndroidName: todoWidget);
+    return true;
+  }
+
+  Future<bool> pinProgressWidget(String designId) async {
+    if (!isAndroid) return false;
+    if (await HomeWidget.isRequestPinWidgetSupported() != true) return false;
+    await HomeWidget.saveWidgetData<String>('pw_pending', designId);
+    await updateWidget();
+    await HomeWidget.requestPinWidget(qualifiedAndroidName: progressWidget);
+    return true;
+  }
+
+  /// Progress widgets that are on the home screen now: (widget id, design id).
+  Future<List<(int, String?)>> placedProgressWidgets() async {
+    if (!isAndroid) return [];
+    try {
+      final l = await HomeWidget.getInstalledWidgets();
+      final out = <(int, String?)>[];
+      for (final w in l) {
+        final id = w.androidWidgetId;
+        if (id == null || !(w.androidClassName ?? '').contains('ProgressWidgetProvider')) continue;
+        out.add((id, await HomeWidget.getWidgetData<String>('pw_$id')));
+      }
+      return out;
+    } catch (e) {
+      debugPrint('installed widgets: $e');
+      return [];
+    }
+  }
+
+  Future<bool> hasTodoWidget() async {
+    if (!isAndroid) return false;
+    try {
+      return (await HomeWidget.getInstalledWidgets()).any((w) => (w.androidClassName ?? '').contains('StudyWidgetProvider'));
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<void> assignProgressWidget(int widgetId, String designId) async {
+    await HomeWidget.saveWidgetData<String>('pw_$widgetId', designId);
+    await updateWidget();
   }
   // ---------- fingerprint ----------
   Future<bool> canUseBiometric() async {
@@ -163,7 +232,7 @@ Future<void> writeWidgetData() async {
   final op = store.s<num>('widgetOpacity', 90).toDouble();
   final size = store.s<String>('widgetTextSize', 'normal');
   Future<void> put<T>(String k, T v) => HomeWidget.saveWidgetData<T>(k, v);
-  await put<String>('streak', '🔥 ${streak()} din streak');
+  await put<String>('streak', checkedInToday() ? '🔥 ${streak()} din streak ✓' : '🔥 ${streak()} din streak · tap karo');
   await put<String>('studied', 'Aaj ${fmtMin(minutesOn(todayKey))} / ${fmtHours(dailyTarget)}');
   await put<String>('targetsTitle', "Today's targets  $done/${t.length}");
   await put<String>('daysLeft', '⏳ ${daysLeft()} din');
@@ -173,7 +242,8 @@ Future<void> writeWidgetData() async {
   await put<int>('bgAlpha', (op / 100 * 255).round().clamp(0, 255));
   await put<bool>('darkText', lum > 0.6 && op > 40);
   await put<int>('textScalePct', size == 'small' ? 85 : (size == 'large' ? 120 : 100));
-  final rows = t.take(6).toList();
+  await put<String>('checkedIn', checkedInToday() ? '1' : '0');
+  final rows = t.take(40).toList();
   await put<int>('tCount', rows.length);
   for (var i = 0; i < rows.length; i++) {
     await put<String>('t${i}_id', '${rows[i]['id']}');
@@ -182,15 +252,33 @@ Future<void> writeWidgetData() async {
   }
 }
 
-/// Runs in the background when a target on the home-screen widget is tapped.
+/// Saves every progress-widget design where the phone widget can read it.
+Future<void> writeProgressWidgets() async {
+  final l = pwidgets();
+  for (final d in l) {
+    await HomeWidget.saveWidgetData<String>('pwd_${d['id']}', jsonEncode(resolvePW(d).toJson()));
+  }
+  await HomeWidget.saveWidgetData<String>('pw_first', l.isEmpty ? null : '${l.first['id']}');
+}
+
+/// Runs in the background when a target or the streak on the home-screen widget is tapped.
 @pragma('vm:entry-point')
 Future<void> widgetTapCallback(Uri? uri) async {
-  if (uri == null || uri.host != 'toggle') return;
-  final id = uri.queryParameters['id'];
-  if (id == null || id.isEmpty) return;
-  await store.load();
-  toggleTarget(id);
+  if (uri == null) return;
+  if (uri.host == 'toggle') {
+    final id = uri.queryParameters['id'];
+    if (id == null || id.isEmpty) return;
+    await store.load();
+    toggleTarget(id);
+  } else if (uri.host == 'checkin') {
+    await store.load();
+    checkInToday();
+  } else {
+    return;
+  }
   await store.flush();
   await writeWidgetData();
-  await HomeWidget.updateWidget(qualifiedAndroidName: 'com.sssc.tracker.StudyWidgetProvider');
+  await HomeWidget.updateWidget(qualifiedAndroidName: Phone.todoWidget);
+  await writeProgressWidgets();
+  await HomeWidget.updateWidget(qualifiedAndroidName: Phone.progressWidget);
 }

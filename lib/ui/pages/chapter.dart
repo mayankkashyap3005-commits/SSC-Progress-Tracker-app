@@ -174,6 +174,13 @@ class _ChapterPageState extends State<ChapterPage> {
             }),
           ]),
           const SizedBox(height: 10),
+          Row(children: [
+            Expanded(child: Text('Count theek karo', style: ts(12.5, c: P.muted))),
+            StepperBox('$rc', () {
+              if (rc > 0) store.update('chapters', ch['id'], {'revCount': rc - 1});
+            }, () => store.update('chapters', ch['id'], {'revCount': rc + 1})),
+          ]),
+          const SizedBox(height: 10),
           Wrap(spacing: 6, runSpacing: 6, children: [
             for (var i = 0; i < ints.length; i++)
               Pill('${i < rc ? '✓ ' : ''}${ints[i]} din', i < rc ? cGreen : (i == rc ? cAmber : P.muted)),
@@ -182,8 +189,20 @@ class _ChapterPageState extends State<ChapterPage> {
           Text(
               st != 'done'
                   ? 'Chapter Done karte hi ${ints.join(', ')} din pe revision reminder aayega.'
-                  : (next == null ? '' : 'Agla revision: ${fmtDateLong(next)}${daysBetween(today(), next) <= 0 ? ' (aaj ke targets mein hai)' : ''}'),
+                  : (next == null ? '' : 'Agla revision: ${fmtDateLong(next)}${ch['nextRev'] != null ? ' (aapne set kiya)' : ''}${daysBetween(today(), next) <= 0 ? ' · aaj ke targets mein hai' : ''}'),
               style: ts(11.5, c: P.muted)),
+          if (st == 'done') ...[
+            const SizedBox(height: 8),
+            Wrap(spacing: 8, runSpacing: 8, children: [
+              Btn('📅 Agla revision date badlo', ghost: true, small: true, onTap: () async {
+                final d = await showDatePicker(
+                    context: context, initialDate: next ?? today(), firstDate: today().subtract(const Duration(days: 30)), lastDate: today().add(const Duration(days: 400)));
+                if (d != null) store.update('chapters', ch['id'], {'nextRev': dkey(d)});
+              }),
+              if (ch['nextRev'] != null)
+                Btn('↺ Default (${ints.join('/')} din)', ghost: true, small: true, onTap: () => store.update('chapters', ch['id'], {'nextRev': null})),
+            ]),
+          ],
         ]),
       ),
       const SizedBox(height: 12),

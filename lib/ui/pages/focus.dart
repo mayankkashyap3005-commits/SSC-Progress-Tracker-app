@@ -1,9 +1,11 @@
+import 'dart:async';
 import 'dart:math';
 
 import 'package:material_ui/material_ui.dart';
 
 import '../../data/store.dart';
 import '../../logic/rules.dart';
+import '../celebrate.dart';
 import '../theme.dart';
 import '../widgets/charts.dart';
 import '../shell.dart';
@@ -26,6 +28,22 @@ class FocusPage extends StatefulWidget {
 
 class _FocusPageState extends State<FocusPage> {
   DateTime month = DateTime(today().year, today().month);
+  int range = 1; // 0 7d, 1 30d, 2 90d, 3 180d, 4 365d
+  Timer? _tick;
+
+  @override
+  void initState() {
+    super.initState();
+    _tick = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted && store.settings['timerStart'] != null) setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _tick?.cancel();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -34,22 +52,12 @@ class _FocusPageState extends State<FocusPage> {
     final diff = t - y;
     final burn = burnoutAlert();
     return PageBody([
-      PageHeader('⏱️ Focus Log', subtitle: 'Roz kitna padha, kal se compare', actions: [StatChip('🔥 ${streak()} din streak')]),
+      PageHeader('⏱️ Focus Log', subtitle: 'Roz kitna padha, kal se compare', actions: [
+        GestureDetector(onTap: () => tapStreak(context), child: StatChip('🔥 ${streak()} din streak${checkedInToday() ? ' ✓' : ''}')),
+      ]),
       if (burn != null) Alert('🧠 $burn', color: cRed),
       RGrid([
-        SCard(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            const H3('Kal vs Aaj'),
-            Row(children: [
-              Expanded(child: _dayBox('Kal', yesterdayKey, y, P.muted)),
-              const SizedBox(width: 12),
-              Expanded(child: _dayBox('Aaj', todayKey, t, P.accent)),
-            ]),
-            const SizedBox(height: 12),
-            Text(diff == 0 ? 'Kal jitna hi' : (diff > 0 ? '▲ Kal se ${fmtMin(diff)} zyada 💪' : '▼ Kal se ${fmtMin(-diff)} kam'),
-                style: ts(13, w: FontWeight.w700, c: diff >= 0 ? cGreen : cRed)),
-          ]),
-        ),
+        _addCard(t, y, diff),
         SCard(
           child: Column(children: [
             const H3('Daily target'),
@@ -61,42 +69,71 @@ class _FocusPageState extends State<FocusPage> {
             Text(t >= dailyTarget ? 'Target poora! 🎉' : '${fmtMin(dailyTarget - t)} aur', style: ts(12, c: P.muted)),
           ]),
         ),
-        _weekBars(),
-      ], flex: const [3, 2, 3]),
+      ], flex: const [3, 2]),
+      _stock(),
       RGrid([_heatmap(), _subjectSplit()]),
       RGrid([_sleep(), _weeksFeed()]),
       _badges(),
     ]);
   }
 
-  Widget _dayBox(String label, String key, int m, Color c) => Container(
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(color: P.input, borderRadius: BorderRadius.circular(14), border: Border.all(color: P.border)),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(label, style: ts(12, c: P.muted)),
-          const SizedBox(height: 4),
-          Text(fmtMin(m), style: ts(24, w: FontWeight.w800, c: c)),
-          const SizedBox(height: 8),
-          Wrap(spacing: 6, children: [
-            SmallChip('−15m', onTap: () => addMinutes(key, -15)),
-            SmallChip('+15m', onTap: () => addMinutes(key, 15), bg: P.accent.withValues(alpha: .2)),
-            SmallChip('+1h', onTap: () => addMinutes(key, 60), bg: P.accent.withValues(alpha: .2)),
-          ]),
-        ]),
-      );
-
-  Widget _weekBars() {
-    final mon = mondayOf(today());
-    final mins = List.generate(7, (i) => minutesOn(dkey(mon.add(Duration(days: i)))));
-    final tot = mins.fold(0, (a, b) => a + b);
+  Widget _addCard(int t, int y, int diff) {
+    final ts0 = parseDate(store.settings['timerStart']);
+    final running = ts0 != null;
+    final el = running ? DateTime.now().difference(ts0) : Duration.zero;
+    String two(int n) => n.toString().padLeft(2, '0');
     return SCard(
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        H3('Is hafte', trailing: Text('${fmtHours(tot)} / ${fmtHours(dailyTarget * 7)}', style: ts(12, c: P.muted))),
-        BarChart([
-          for (var i = 0; i < 7; i++)
-            BarDatum(daysShort[i].substring(0, 2), mins[i] / 60, mins[i] >= dailyTarget ? cGreen : (mins[i] >= dailyTarget / 2 ? P.accent : cAmber),
-                top: mins[i] == 0 ? null : fmtHours(mins[i]), highlight: i == today().weekday - 1),
-        ], height: 150, targetLine: dailyTarget / 60, targetLabel: '${fmtHours(dailyTarget)} target', maxValue: max(6, dailyTarget / 60 + 2)),
+        const H3('Aaj ki padhai'),
+        Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+          Text(fmtMin(t), style: ts(32, w: FontWeight.w800, c: P.accent)),
+          const SizedBox(width: 10),
+          Padding(
+            padding: const EdgeInsets.only(bottom: 6),
+            child: Text(diff == 0 ? 'kal jitna' : (diff > 0 ? '▲ kal se ${fmtMin(diff)} zyada' : '▼ kal se ${fmtMin(-diff)} kam'),
+                style: ts(12.5, w: FontWeight.w700, c: diff >= 0 ? cGreen : cRed)),
+          ),
+        ]),
+        Text('Kal: ${fmtMin(y)}', style: ts(11.5, c: P.muted)),
+        const SizedBox(height: 12),
+        if (running)
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(color: cGreen.withValues(alpha: .12), borderRadius: BorderRadius.circular(12), border: Border.all(color: cGreen.withValues(alpha: .4))),
+            child: Row(children: [
+              Text('⏱️ ${two(el.inHours)}:${two(el.inMinutes % 60)}:${two(el.inSeconds % 60)}', style: ts(20, w: FontWeight.w800, c: cGreen)),
+              const Spacer(),
+              Btn('■ Stop & save', color: cRed, onTap: () => stopTimer(context)),
+            ]),
+          )
+        else
+          Row(children: [
+            Expanded(child: Btn('▶ Timer start', color: cGreen, expand: true, onTap: () => store.setSetting('timerStart', DateTime.now().toIso8601String()))),
+            const SizedBox(width: 8),
+            Expanded(child: Btn('+ Time add karo', expand: true, onTap: () => addTimeDialog(context))),
+          ]),
+        const SizedBox(height: 10),
+        Wrap(spacing: 6, runSpacing: 6, children: [
+          for (final m in [15, 30, 60, 120]) SmallChip('+${fmtMin(m)}', onTap: () => addMinutes(todayKey, m), bg: P.accent.withValues(alpha: .2)),
+          SmallChip('−15m', onTap: () => addMinutes(todayKey, -15)),
+        ]),
+      ]),
+    );
+  }
+
+  Widget _stock() {
+    const days = [7, 30, 90, 180, 365];
+    final n = days[range];
+    final l = lastDays(n);
+    final vals = [for (final e in l) e.$2 / 60.0];
+    final total = l.fold<int>(0, (a, e) => a + e.$2);
+    final studied = l.where((e) => e.$2 > 0).length;
+    return SCard(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        H3('📈 Padhai ka graph', trailing: Text('${fmtHours(total)} · avg ${fmtMin(studied == 0 ? 0 : total ~/ studied)}/din', style: ts(12, c: P.muted))),
+        Seg(const ['7D', '1M', '3M', '6M', '1Y'], range, (i) => setState(() => range = i)),
+        const SizedBox(height: 12),
+        StockChart(vals, [for (final e in l) fmtDate(e.$1)], target: dailyTarget / 60, color: total == 0 ? P.muted : (vals.last >= dailyTarget / 60 ? cGreen : P.accent)),
       ]),
     );
   }
@@ -294,4 +331,72 @@ class _FocusPageState extends State<FocusPage> {
           }),
         ]),
       );
+}
+
+
+void stopTimer(BuildContext context) {
+  final st = parseDate(store.settings['timerStart']);
+  store.setSetting('timerStart', null);
+  if (st == null) return;
+  final m = DateTime.now().difference(st).inMinutes;
+  if (m <= 0) return;
+  final sid = store.settings['timerSubject'];
+  if (sid is String && store.get('subjects', sid) != null) {
+    addSubjMinutes(dkey(st), sid, m);
+  } else {
+    addMinutes(dkey(st), m);
+  }
+  toast(context, '${fmtMin(m)} add ho gaya ✅');
+}
+
+/// Easy way to add study time: day, subject, hours + minutes.
+Future<void> addTimeDialog(BuildContext context) async {
+  var day = 0, h = 1, m = 0, mode = 0;
+  String? sid;
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (c) => StatefulBuilder(
+      builder: (c, set) => AlertDialog(
+        title: Text('Padhai ka time', style: ts(16, w: FontWeight.w700)),
+        content: SizedBox(
+          width: 380,
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Seg(const ['Aaj', 'Kal'], day, (i) => set(() => day = i)),
+            const SizedBox(height: 10),
+            Seg(const ['Jodo (+)', 'Total set karo'], mode, (i) => set(() => mode = i)),
+            const SizedBox(height: 14),
+            Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+              StepperBox('${h}h', () => set(() => h = max(0, h - 1)), () => set(() => h = min(16, h + 1))),
+              const SizedBox(width: 14),
+              StepperBox('${m}m', () => set(() => m = (m - 15) % 60), () => set(() => m = (m + 15) % 60)),
+            ]),
+            const SizedBox(height: 14),
+            DropdownButtonFormField<String?>(
+              initialValue: sid,
+              decoration: const InputDecoration(hintText: 'Subject (optional)'),
+              items: [
+                const DropdownMenuItem(value: null, child: Text('— Koi bhi subject —')),
+                for (final s in subjects()) DropdownMenuItem(value: s['id'] as String, child: Text('${s['name']}')),
+              ],
+              onChanged: (v) => set(() => sid = v),
+            ),
+          ]),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.pop(c, true), child: const Text('Save')),
+        ],
+      ),
+    ),
+  );
+  if (ok != true) return;
+  final key = day == 0 ? todayKey : yesterdayKey;
+  final total = h * 60 + m;
+  final delta = mode == 0 ? total : total - minutesOn(key);
+  if (sid != null) {
+    addSubjMinutes(key, sid!, delta);
+  } else {
+    addMinutes(key, delta);
+  }
+  if (context.mounted) toast(context, mode == 0 ? '${fmtMin(total)} jud gaya ✅' : '${day == 0 ? 'Aaj' : 'Kal'} ka total ${fmtMin(total)} ✅');
 }

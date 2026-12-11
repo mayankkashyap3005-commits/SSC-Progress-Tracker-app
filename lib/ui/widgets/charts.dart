@@ -259,3 +259,138 @@ class _LinePainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant CustomPainter oldDelegate) => true;
 }
+
+/// Stock-style area chart: a line with a soft fill, tap/drag to read a point.
+class StockChart extends StatefulWidget {
+  final List<double> values; // hours
+  final List<String> labels; // one per value (dates)
+  final double? target;
+  final Color color;
+  final double height;
+  const StockChart(this.values, this.labels, {super.key, this.target, this.color = const Color(0xFF22C55E), this.height = 190});
+  @override
+  State<StockChart> createState() => _StockChartState();
+}
+
+class _StockChartState extends State<StockChart> {
+  int? sel;
+  @override
+  Widget build(BuildContext context) {
+    final v = widget.values;
+    final i = sel != null && sel! < v.length ? sel! : null;
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      SizedBox(
+        height: 20,
+        child: i == null
+            ? Text('Graph pe ungli rakh ke din dekho', style: ts(11, c: P.muted))
+            : Text('${widget.labels[i]}  ·  ${fmtH(v[i])}', style: ts(12.5, w: FontWeight.w700)),
+      ),
+      const SizedBox(height: 6),
+      LayoutBuilder(builder: (c, box) {
+        void pickAt(Offset p) {
+          if (v.isEmpty) return;
+          final x = (p.dx / box.maxWidth * (v.length - 1)).round().clamp(0, v.length - 1);
+          setState(() => sel = x);
+        }
+
+        return GestureDetector(
+          onTapDown: (d) => pickAt(d.localPosition),
+          onHorizontalDragUpdate: (d) => pickAt(d.localPosition),
+          onHorizontalDragEnd: (_) {},
+          child: CustomPaint(
+            size: Size(box.maxWidth, widget.height),
+            painter: _StockPainter(v, widget.target, widget.color, i, P.muted, P.border),
+          ),
+        );
+      }),
+      const SizedBox(height: 4),
+      if (widget.labels.isNotEmpty)
+        Row(children: [
+          Text(widget.labels.first, style: ts(10, c: P.muted)),
+          const Spacer(),
+          Text(widget.labels.last, style: ts(10, c: P.muted)),
+        ]),
+    ]);
+  }
+}
+
+String fmtH(double h) {
+  final m = (h * 60).round();
+  final hh = m ~/ 60, mm = m % 60;
+  if (hh == 0) return '${mm}m';
+  return mm == 0 ? '${hh}h' : '${hh}h ${mm}m';
+}
+
+class _StockPainter extends CustomPainter {
+  final List<double> v;
+  final double? target;
+  final Color c, muted, grid;
+  final int? sel;
+  _StockPainter(this.v, this.target, this.c, this.sel, this.muted, this.grid);
+
+  @override
+  void paint(Canvas canvas, Size s) {
+    if (v.isEmpty) return;
+    final mx = max(1.0, max(v.reduce(max), target ?? 0) * 1.15);
+    const top = 6.0, bottom = 4.0, left = 0.0;
+    final h = s.height - top - bottom;
+    Offset pt(int i) => Offset(left + (v.length == 1 ? s.width / 2 : i * (s.width - left) / (v.length - 1)), top + h - h * v[i] / mx);
+    // grid
+    final gp = Paint()
+      ..color = grid
+      ..strokeWidth = 1;
+    for (var k = 0; k <= 3; k++) {
+      final y = top + h * k / 3;
+      canvas.drawLine(Offset(0, y), Offset(s.width, y), gp);
+    }
+    final tp = TextPainter(textDirection: TextDirection.ltr);
+    tp.text = TextSpan(text: '${mx.round()}h', style: TextStyle(fontSize: 9.5, color: muted, fontFamily: 'Inter'));
+    tp.layout();
+    tp.paint(canvas, const Offset(2, top));
+    // target
+    if (target != null && target! <= mx) {
+      final y = top + h - h * target! / mx;
+      final dp = Paint()
+        ..color = const Color(0xFFC084FC)
+        ..strokeWidth = 1.2;
+      for (var x = 0.0; x < s.width; x += 9) {
+        canvas.drawLine(Offset(x, y), Offset(x + 5, y), dp);
+      }
+    }
+    final line = Path()..moveTo(pt(0).dx, pt(0).dy);
+    for (var i = 1; i < v.length; i++) {
+      final a = pt(i - 1), b = pt(i);
+      final mid = (a.dx + b.dx) / 2;
+      line.cubicTo(mid, a.dy, mid, b.dy, b.dx, b.dy);
+    }
+    final area = Path.from(line)
+      ..lineTo(pt(v.length - 1).dx, top + h)
+      ..lineTo(pt(0).dx, top + h)
+      ..close();
+    canvas.drawPath(
+        area,
+        Paint()
+          ..shader = LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [c.withValues(alpha: .38), c.withValues(alpha: .02)])
+              .createShader(Rect.fromLTWH(0, top, s.width, h)));
+    canvas.drawPath(
+        line,
+        Paint()
+          ..color = c
+          ..strokeWidth = 2.2
+          ..style = PaintingStyle.stroke
+          ..strokeJoin = StrokeJoin.round);
+    final last = pt(v.length - 1);
+    canvas.drawCircle(last, 4, Paint()..color = c);
+    if (sel != null) {
+      final p = pt(sel!);
+      canvas.drawLine(Offset(p.dx, top), Offset(p.dx, top + h), Paint()
+        ..color = muted
+        ..strokeWidth = 1);
+      canvas.drawCircle(p, 5.5, Paint()..color = c);
+      canvas.drawCircle(p, 2.5, Paint()..color = Colors.white);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => true;
+}
