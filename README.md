@@ -33,6 +33,9 @@ A study and syllabus tracker for the **SSSC exam (2027)**, built with Flutter. I
 - Yesterday vs today study time, daily target ring, weekly bars against the target, month heatmap, subject split
 - Sleep and break log
 
+**Padhai Road**
+- A road chart of study hours vs days, with your own hour lines (e.g. 4h, 6h) and a text or voice note for each day
+
 **Exam Forms**
 - Track every exam form: applied date, fee, last form date, exam date, status and notes, sorted by the nearest exam
 

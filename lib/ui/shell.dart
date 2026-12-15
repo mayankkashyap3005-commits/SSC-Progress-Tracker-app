@@ -8,6 +8,7 @@ import 'pages/focus.dart';
 import 'pages/mistakes.dart';
 import 'pages/mocks.dart';
 import 'pages/plan.dart';
+import 'pages/road.dart';
 import 'pages/settings.dart';
 import 'pages/subjects.dart';
 import 'pages/widgets.dart';
@@ -30,6 +31,7 @@ const navItems = [
   NavItem('⚙️', 'Settings'),
   NavItem('📝', 'Exam forms'),
   NavItem('🧩', 'Widgets'),
+  NavItem('🛣️', 'Padhai Road'),
 ];
 
 class Shell extends StatefulWidget {
@@ -40,7 +42,7 @@ class Shell extends StatefulWidget {
 }
 
 class _ShellState extends State<Shell> {
-  int page = (int.tryParse(Uri.base.queryParameters['page'] ?? '') ?? 0).clamp(0, 8);
+  int page = (int.tryParse(Uri.base.queryParameters['page'] ?? '') ?? 0).clamp(0, 9);
   void go(int i) => setState(() => page = i);
 
   Widget _page() {
@@ -61,6 +63,8 @@ class _ShellState extends State<Shell> {
         return const ExamsPage();
       case 8:
         return const WidgetsPage();
+      case 9:
+        return const RoadPage();
       default:
         return const SettingsPage();
     }
@@ -176,7 +180,7 @@ class _ShellState extends State<Shell> {
       context: context,
       builder: (c) => SafeArea(
         child: Column(mainAxisSize: MainAxisSize.min, children: [
-          for (final i in [3, 2, 5, 7, 6])
+          for (final i in [9, 3, 2, 5, 7, 6])
             ListTile(
               leading: Text(navItems[i].emoji, style: const TextStyle(fontSize: 22)),
               title: Text(navItems[i].name, style: ts(15)),

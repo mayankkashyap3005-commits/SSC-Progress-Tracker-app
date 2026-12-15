@@ -70,7 +70,7 @@ void main() {
     store.add('mistakes', {'question': 'Q?', 'subjectId': s, 'chapterId': c, 'date': todayKey});
     store.add('exams', {'name': 'SSSC CGL', 'status': 'filled', 'fee': 100, 'examDate': dkey(today().add(const Duration(days: 40)))});
     store.add('chapters', {'subjectId': s, 'name': 'Ratio', 'order': 1, 'status': 'ns'});
-    for (final name in ['Dashboard', 'Subjects', 'Plan kal', 'Mocks', 'Focus', 'Galtiyan', 'Settings', 'Exam forms', 'Widgets']) {
+    for (final name in ['Dashboard', 'Subjects', 'Plan kal', 'Mocks', 'Focus', 'Galtiyan', 'Settings', 'Exam forms', 'Widgets', 'Padhai Road']) {
       await t.tap(find.byTooltip(name));
       await t.pump();
       expect(t.takeException(), isNull, reason: name);

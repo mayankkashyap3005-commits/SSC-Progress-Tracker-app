@@ -8,6 +8,7 @@ import 'data/sync.dart';
 import 'logic/pwidgets.dart';
 import 'logic/rules.dart';
 import 'platform/phone.dart';
+import 'ui/pages/road.dart' show seedHourLines;
 import 'ui/shell.dart';
 import 'ui/theme.dart';
 import 'ui/widgets/common.dart';
@@ -16,6 +17,7 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await store.load();
   seedPWidgets();
+  seedHourLines();
   runApp(const App());
   sync.init(); // not awaited: app opens even when offline
   phone.init();

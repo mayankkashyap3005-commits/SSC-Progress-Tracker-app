@@ -35,6 +35,15 @@ class Images {
     return id;
   }
 
+  /// Saves any bytes (e.g. a voice note) the same way as a photo. Returns its id.
+  Future<String> saveBytes(Uint8List bytes) async {
+    final id = store.newId();
+    await _saveLocal(id, bytes);
+    _mem[id] = bytes;
+    await _upload(id, bytes);
+    return id;
+  }
+
   Future<void> _saveLocal(String id, Uint8List bytes) async {
     try {
       if (kIsWeb) {

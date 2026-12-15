@@ -54,6 +54,7 @@ class _FocusPageState extends State<FocusPage> {
     return PageBody([
       PageHeader('⏱️ Focus Log', subtitle: 'Roz kitna padha, kal se compare', actions: [
         GestureDetector(onTap: () => tapStreak(context), child: StatChip('🔥 ${streak()} din streak${checkedInToday() ? ' ✓' : ''}')),
+        Btn('🛣️ Road', small: true, ghost: true, onTap: () => Shell.of(context)?.go(9)),
       ]),
       if (burn != null) Alert('🧠 $burn', color: cRed),
       RGrid([
